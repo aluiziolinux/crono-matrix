@@ -1,0 +1,36 @@
+{% if error %}<p class="inline-error hub-error" role="alert">{{ error }}</p>
+{% elif result.message %}<p class="hub-feedback">{{ result.message }}</p>
+{% elif result.preview %}<div class="hub-result-head">Amostra de cinco linhas · {{ result.id }} · {{ result.source }}</div><div class="hub-document">{{ result.text|hub_document }}</div>
+{% elif 'items' in result %}
+<div class="hub-result-head"><span>{{ result['items']|length }} resultados · {{ result.resource }}</span><small>{{ result.source }} · {{ result.checked_at }}{{ ' · cache (3 min)' if result.cached else '' }}</small></div>
+{% if result.notice %}<p class="hub-feedback">{{ result.notice }}</p>{% endif %}
+<div class="hub-cards">
+{% for item in result['items'] %}
+<article class="hub-repo"><span class="eyebrow">{{ item.id.split('/')[0] }}</span><h3>{{ item.id.split('/')[1] }}</h3>
+  <div class="hub-badges"><span>{{ item.task or result.resource }}</span>{% if item.gated %}<span>Acesso restrito</span>{% endif %}</div>
+  <div class="hub-numbers"><span>↓ {{ '{:,}'.format(item.downloads or 0) }}<small>downloads</small></span><span>♡ {{ '{:,}'.format(item.likes or 0) }}<small>curtidas</small></span></div>
+  <small>Atualizado: {{ (item.updated_at or 'Não informado')[:10] }}</small>
+  <div class="hub-row-actions"><button type="button" hx-get="/partials/hf-explore?action=details&amp;identifier={{ item.id|urlencode }}&amp;resource={{ result.resource }}" hx-target="#hub-inspector" hx-swap="innerHTML show:#hub-inspector:top" hx-sync="#hub-inspector:replace" hx-indicator="#hub-loading" hx-disabled-elt="this">ABRIR FICHA →</button><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">Hub ↗</a></div>
+</article>
+{% else %}<p class="hub-empty">Nenhum resultado. Tente outro nome ou tema.</p>{% endfor %}
+</div>
+{% else %}
+<article class="hub-inspection">
+  <span class="eyebrow">{{ result.resource|upper }} · FICHA DO REPOSITÓRIO</span><h2>{{ result.id }}</h2>
+  <small>{{ result.source }}{% if result.checked_at %} · {{ result.checked_at }}{% endif %}{{ ' · cache (3 min)' if result.cached else '' }}</small>
+  <div class="hub-row-actions"><a href="{{ result.url }}" target="_blank" rel="noopener noreferrer">Abrir no Hugging Face ↗</a><button type="button" class="secondary" hx-get="/partials/hf-explore?action=card&amp;identifier={{ result.id|urlencode }}&amp;resource={{ result.resource }}" hx-target="#hub-inspector" hx-indicator="#hub-loading">LER README</button></div>
+  <div class="hub-document">{{ result.text|hub_document }}</div>
+  {% if result.truncated %}<p class="hub-feedback">Ficha limitada a 20 KB. Leia o conteúdo completo no Hub.</p>{% endif %}
+  {% if result.resource == 'model' %}
+  <button type="button" hx-get="/partials/hf-detail?repo_id={{ result.id|urlencode }}" hx-target="#hf-results" hx-indicator="#hub-loading">LOCALIZAR GGUF PARA DOWNLOAD</button>
+  <div id="hf-results"></div><div id="download-panel"></div>
+  {% elif result.resource == 'dataset' %}
+  <form class="hub-dataset-form" hx-get="/partials/hf-explore" hx-target="#hub-preview" hx-indicator="#hub-loading" hx-disabled-elt="find button">
+    <input type="hidden" name="action" value="preview"><input type="hidden" name="identifier" value="{{ result.id }}">
+    <p>Use os nomes de config e split informados na estrutura acima. Consulta cinco linhas, sem baixar a base inteira.</p>
+    <label>Config<input name="config" required maxlength="200" placeholder="default"></label><label>Split<input name="split" required maxlength="200" placeholder="train"></label><label>Offset<input name="offset" type="number" min="0" max="1000000" value="0"></label>
+    <button type="submit">VISUALIZAR 5 LINHAS</button>
+  </form><div id="hub-preview"></div>
+  {% endif %}
+</article>
+{% endif %}

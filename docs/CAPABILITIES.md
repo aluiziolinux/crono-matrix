@@ -32,6 +32,12 @@ editável e confirmação do servidor em um fluxo compartilhado pelas duas UIs.
 
 ## Perfil universal: quatro camadas distintas
 
+O [explorador Hugging Face via MCP oficial](HUGGING_FACE.md) oferece busca,
+fichas, README e amostras de datasets nas duas interfaces. Sua integração
+opcional com agentes é separada das capacidades intrínsecas do modelo:
+adicionar uma ferramenta de pesquisa não torna um modelo multimodal nem
+treina seus pesos. Requer rede somente quando consultado.
+
 1. **Modelo:** arquitetura e contexto nativo informados pelo GGUF validado.
 2. **Projetor:** encoders disponíveis, separados por modalidade.
 3. **Servidor:** modelo, contexto, modalidades e template realmente ativos.

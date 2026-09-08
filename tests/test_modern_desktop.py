@@ -3,12 +3,54 @@ from unittest import mock
 
 from launch_model_core import SPECULATIVE_TYPES
 from launch_model_ctk import (
-    CronoDesktop, adaptive_window_metrics, decoration_geometry_pulse,
+    CronoDesktop, adaptive_window_metrics, decoration_geometry_pulse, bind_container_wrap,
     format_bytes, hf_download_view, memory_guard_view, vram_plan_action,
 )
 
 
 class AdaptiveDesktopGeometryTests(unittest.TestCase):
+    def test_text_wrap_is_deferred_scaled_and_idempotent(self):
+        from types import SimpleNamespace
+        container = mock.Mock()
+        container._reverse_widget_scaling.side_effect = lambda value: value / 0.8
+        container.winfo_width.return_value = 640
+        callbacks, jobs = {}, []
+        container.bind.side_effect = lambda event, callback, **kwargs: callbacks.update({event: callback})
+        container.after.side_effect = lambda delay, callback: jobs.append(callback) or str(len(jobs))
+        label = mock.Mock()
+        label.cget.return_value = 600
+        bind_container_wrap(container, (label,))
+        resize = callbacks["<Configure>"]
+        resize(SimpleNamespace(width=640))
+        label.configure.assert_not_called()
+        # Repeated canvas/height events cannot queue more layout work.
+        for _ in range(50):
+            resize(SimpleNamespace(width=640))
+        self.assertEqual(len(jobs), 1)
+        jobs.pop()()
+        label.configure.assert_called_once_with(wraplength=768)
+        label.cget.return_value = 768
+        # A new width supersedes a pending update. Returning to the same
+        # final width does not redraw already-correct text.
+        resize(SimpleNamespace(width=641))
+        resize(SimpleNamespace(width=640))
+        container.after_cancel.assert_called_once()
+        jobs[-1]()
+        self.assertEqual(label.configure.call_count, 1)
+        label.bind.assert_not_called()
+
+    def test_text_wrap_cancels_pending_work_on_destroy(self):
+        from types import SimpleNamespace
+        container = mock.Mock()
+        container._reverse_widget_scaling.side_effect = lambda value: value
+        container.after.return_value = "after#1"
+        callbacks = {}
+        container.bind.side_effect = lambda event, callback, **kwargs: callbacks.update({event: callback})
+        bind_container_wrap(container, (mock.Mock(),))
+        callbacks["<Configure>"](SimpleNamespace(width=800))
+        callbacks["<Destroy>"](None)
+        container.after_cancel.assert_called_once_with("after#1")
+
     def test_vram_plan_is_rebuilt_after_large_release(self):
         self.assertEqual(vram_plan_action(820, 11200), "rebuild")
 

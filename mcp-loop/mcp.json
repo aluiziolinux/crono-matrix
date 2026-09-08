@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "loopengt": {
+      "command": "mcp-loop/.venv/bin/python",
+      "args": [
+        "mcp-loop/loopengt-stdio.py", "--workspace", ".crono-runtime/loops"
+      ]
+    }
+  }
+}

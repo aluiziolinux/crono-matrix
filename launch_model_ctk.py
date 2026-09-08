@@ -15,8 +15,9 @@ import re
 import subprocess
 import sys
 import threading
+import webbrowser
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import TclError, filedialog, messagebox
 from typing import Any, Callable
 
 try:
@@ -197,6 +198,51 @@ def decoration_geometry_pulse(raw_geometry: str) -> tuple[str, str] | None:
     return pulse, original
 
 
+def bind_container_wrap(container: Any, labels: tuple[Any, ...]) -> None:
+    """Wrap from the container's width, never from the text's own geometry.
+
+    CTkLabel.bind forwards to both its text and canvas. Updating that label
+    inside <Configure> feeds geometry changes back into the same callback.
+    Measure the parent instead, convert physical to CTk logical pixels, and
+    debounce outside the drawing callback. Height-only changes do no work.
+    """
+    pending = None
+    requested = None
+
+    def apply():
+        nonlocal pending
+        pending = None
+        if not container.winfo_exists():
+            return
+        target = max(180, round(container._reverse_widget_scaling(container.winfo_width())) - 32)
+        for label in labels:
+            if label.winfo_exists() and label.cget("wraplength") != target:
+                label.configure(wraplength=target)
+
+    def schedule(event):
+        nonlocal pending, requested
+        target = max(180, round(container._reverse_widget_scaling(event.width)) - 32)
+        if target == requested:
+            return
+        requested = target
+        if pending is not None:
+            container.after_cancel(pending)
+        pending = container.after(80, apply)
+
+    def cancel(_event):
+        nonlocal pending
+        if pending is not None:
+            try:
+                container.after_cancel(pending)
+            except TclError:
+                # The Tk interpreter may already be tearing down.
+                pass
+            pending = None
+
+    container.bind("<Configure>", schedule, add="+")
+    container.bind("<Destroy>", cancel, add="+")
+
+
 class CronoDesktop(ctk.CTk):
     """CustomTkinter shell backed by the production launcher service."""
 
@@ -264,6 +310,7 @@ class CronoDesktop(ctk.CTk):
         self._build_system_page()
         self._build_eval_page()
         self._build_radar_page()
+        self._build_loop_page()
         self.show_page("models")
 
         # Em algumas versões do KWin a decoração inicial de uma janela Tk
@@ -332,9 +379,8 @@ class CronoDesktop(ctk.CTk):
         side = ctk.CTkFrame(self, width=238, corner_radius=0, fg_color=SIDEBAR)
         side.grid(row=0, column=0, sticky="nsew")
         side.grid_propagate(False)
-        # As opções ocupam as linhas 3–8. O espaço flexível precisa ficar em
-        # uma linha própria; dar peso à linha 8 afastava o Radar da Avaliação.
-        side.grid_rowconfigure(9, weight=1)
+        # O espaço flexível fica depois das sete opções, nunca entre elas.
+        side.grid_rowconfigure(10, weight=1)
 
         ctk.CTkLabel(
             side, text="C://", text_color=GREEN,
@@ -356,6 +402,7 @@ class CronoDesktop(ctk.CTk):
             ("system", "04  SISTEMA"),
             ("eval", "05  AVALIAÇÃO"),
             ("radar", "06  RADAR · ONLINE"),
+            ("mcp_loop", "07  MCP LOOP"),
         )
         for row, (key, label) in enumerate(entries, start=3):
             button = ctk.CTkButton(
@@ -368,7 +415,7 @@ class CronoDesktop(ctk.CTk):
             self.nav_buttons[key] = button
 
         support = ctk.CTkFrame(side, fg_color=CARD, corner_radius=10, border_width=1, border_color=BORDER)
-        support.grid(row=10, column=0, padx=16, pady=14, sticky="sew")
+        support.grid(row=11, column=0, padx=16, pady=14, sticky="sew")
         ctk.CTkLabel(
             support, text="APOIE O DESENVOLVIMENTO", text_color=GREEN,
             font=ctk.CTkFont(family="DejaVu Sans Mono", size=10, weight="bold"),
@@ -645,7 +692,7 @@ class CronoDesktop(ctk.CTk):
         self._field(advanced, "tools", "Ferramentas sem --agent", 5, 1, ["all", "readonly", "none"])
 
         actions = ctk.CTkFrame(body, fg_color="transparent")
-        actions.grid(row=2, column=0, columnspan=2, pady=12, sticky="ew")
+        actions.grid(row=3, column=0, columnspan=2, pady=12, sticky="ew")
         ctk.CTkButton(
             actions, text="RECALCULAR PARA O HARDWARE", height=42,
             fg_color=GREEN_DARK, hover_color=GREEN_HOVER,
@@ -659,7 +706,57 @@ class CronoDesktop(ctk.CTk):
             body, text="Selecione um modelo para ver as decisões do otimizador.",
             text_color=MUTED, justify="left", anchor="w", wraplength=1000, font=MONO,
         )
-        self.reasons_label.grid(row=3, column=0, columnspan=2, padx=8, pady=(0, 18), sticky="ew")
+        self.reasons_label.grid(row=4, column=0, columnspan=2, padx=8, pady=(0, 18), sticky="ew")
+
+    def _build_loop_page(self) -> None:
+        page = self._new_page("mcp_loop")
+        self._title(page, "MCP Loop", "Integração opcional · disponível mesmo sem modelo selecionado")
+        body = ctk.CTkScrollableFrame(page, fg_color="transparent", corner_radius=0)
+        body.pack(fill="both", expand=True)
+        body.grid_columnconfigure(0, weight=1)
+        card = self._section(body, "CONEXÃO LOCAL · STDIO", 0, 0)
+        card.grid_columnconfigure(1, weight=0)
+        self._switch(card, "mcp_loop_enabled", "Ativar na próxima inicialização do servidor", 0, 0)
+        self._field(card, "mcp_loop_python", "Python do ambiente MCP Loop", 1, 0)
+        self._field(card, "mcp_loop_workspace", "Pasta dos planos", 2, 0)
+        for key in ("mcp_loop_python", "mcp_loop_workspace"):
+            self.fields[key].master.grid_configure(columnspan=2)
+        note = ctk.CTkLabel(
+            card, text="Planejamento e consulta de registros. Execução/retomada automáticas indisponíveis. "
+            "Independente do MCP Crono Matrix e das ferramentas nativas do llama.cpp. "
+            "Salvar não modifica o servidor ativo: reinicie-o para aplicar. "
+            "Com modo universal ativo, a conexão também é publicada para o OpenCode.",
+            text_color=MUTED, justify="left", anchor="w", wraplength=600,
+        )
+        note.grid(row=4, column=0, columnspan=2, padx=12, pady=10, sticky="ew")
+        actions = ctk.CTkFrame(card, fg_color="transparent")
+        actions.grid(row=5, column=0, columnspan=2, padx=12, pady=10, sticky="w")
+        ctk.CTkButton(actions, text="TESTAR CONEXÃO", command=lambda: self._configure_loop(True), fg_color=CARD_ALT).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(actions, text="SALVAR MCP LOOP", command=lambda: self._configure_loop(False), fg_color=GREEN_DARK).pack(side="left")
+        self.loop_status_label = ctk.CTkLabel(card, text="Desativado por padrão. Teste a conexão antes de ativar.", text_color=MUTED, justify="left", anchor="w", wraplength=600)
+        self.loop_status_label.grid(row=6, column=0, columnspan=2, padx=12, pady=10, sticky="ew")
+        bind_container_wrap(card, (note, self.loop_status_label))
+        install = ctk.CTkLabel(body, text="Instalação opcional, na pasta do produto:\npython scripts/setup_mcp_loop.py\nA instalação usa rede; depois o Loop funciona localmente.", text_color=MUTED, font=MONO, justify="left", anchor="w")
+        install.grid(row=1, column=0, padx=20, pady=12, sticky="ew")
+        for key, value in self.backend.mcp_loop_settings.items():
+            self._var(key).set(str(value))
+        if self.backend.mcp_loop_settings.get("mcp_loop_enabled") == "y":
+            self.loop_status_label.configure(text="Ativação salva. A conexão é aplicada ao iniciar o llama-server.")
+
+    def _configure_loop(self, check: bool) -> None:
+        raw = self._collect_form()
+        pending = "Testando MCP Loop…" if check else "Salvando MCP Loop…"
+        self.loop_status_label.configure(text=pending)
+        def action():
+            try:
+                return self.backend.configure_mcp_loop(raw, check), False
+            except (OSError, ValueError) as exc:
+                return str(exc), True
+        def done(result):
+            message, error = result
+            self.loop_status_label.configure(text=message, text_color=RED if error else MUTED)
+            self._set_status(message, error=error)
+        self._run_task(action, done, pending)
 
     def _section(self, parent: Any, title: str, row: int, column: int) -> ctk.CTkFrame:
         card = self._card(parent)
@@ -1146,8 +1243,16 @@ class CronoDesktop(ctk.CTk):
             "Recurso opcional: a rede só é acessada ao atualizar ou permitir consultas",
         )
 
-        body = ctk.CTkScrollableFrame(page, fg_color="transparent", corner_radius=0)
-        body.grid(row=1, column=0, sticky="nsew")
+        tabs = ctk.CTkTabview(page, fg_color=BG, segmented_button_selected_color=GREEN_DARK,
+                              segmented_button_unselected_color=CARD_ALT)
+        tabs.grid(row=1, column=0, sticky='nsew')
+        discovery = tabs.add('Explorador · MCP')
+        releases = tabs.add('Lançamentos e GGUF')
+        self._build_hf_explorer(discovery)
+        releases.grid_rowconfigure(0, weight=1)
+        releases.grid_columnconfigure(0, weight=1)
+        body = ctk.CTkScrollableFrame(releases, fg_color="transparent", corner_radius=0)
+        body.grid(row=0, column=0, sticky="nsew")
         body.grid_columnconfigure(0, weight=1)
 
         radar_card = self._card(body)
@@ -1263,6 +1368,172 @@ class CronoDesktop(ctk.CTk):
             settings_card, text="SALVAR", height=32, fg_color=GREEN_DARK,
             hover_color=GREEN_HOVER, command=self._save_radar_prefs,
         ).grid(row=3, column=0, columnspan=2, padx=14, pady=6, sticky="w")
+
+    def _build_hf_explorer(self, page) -> None:
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(1, weight=1)
+        self._hub_request_id = 0
+        self._hub_selected = None
+        self.hub_query = ctk.StringVar(value='')
+        self.hub_kind = ctk.StringVar(value='Modelos')
+        self.hub_sort = ctk.StringVar(value='Em alta')
+        toolbar = self._card(page)
+        toolbar.grid(row=0, column=0, sticky='ew', pady=(0, 8))
+        toolbar.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(toolbar, text='DESCUBRA · COMPARE · CONSULTE', text_color=GREEN,
+                     font=ctk.CTkFont(size=12, weight='bold')).grid(row=0, column=0, columnspan=3, padx=16, pady=(12, 8), sticky='w')
+        ctk.CTkOptionMenu(toolbar, variable=self.hub_kind, values=['Modelos', 'Datasets', 'Spaces'],
+                          width=115, fg_color=CARD_ALT, button_color=GREEN_DARK).grid(row=1, column=0, padx=(16, 8), pady=6)
+        entry = ctk.CTkEntry(toolbar, textvariable=self.hub_query, placeholder_text='Nome, tema ou autor…',
+                            height=34, fg_color=BG, border_color=BORDER)
+        entry.grid(row=1, column=1, sticky='ew', pady=6)
+        entry.bind('<Return>', lambda _event: self._hub_search())
+        ctk.CTkButton(toolbar, text='EXPLORAR →', width=120, height=34, fg_color=GREEN_DARK,
+                       command=self._hub_search).grid(row=1, column=2, padx=16, pady=6)
+        ctk.CTkOptionMenu(toolbar, variable=self.hub_sort,
+                          values=['Em alta', 'Lançamentos', 'Atualizados', 'Downloads', 'Curtidas'],
+                          width=115, fg_color=CARD_ALT, button_color=GREEN_DARK).grid(row=2, column=0, padx=(16, 8), pady=(4, 12))
+        ctk.CTkButton(toolbar, text='CONSULTAR MODELO EM EXECUÇÃO', height=30, fg_color=CARD_ALT,
+                       command=lambda: self._hub_search(active=True)).grid(row=2, column=1, padx=0, pady=(4, 12), sticky='w')
+        ctk.CTkButton(toolbar, text='TESTAR MCP', height=30, width=120, fg_color=CARD_ALT,
+                       command=lambda: self._hub_request('probe')).grid(row=2, column=2, padx=16, pady=(4, 12))
+        panels = ctk.CTkFrame(page, fg_color='transparent')
+        panels.grid(row=1, column=0, sticky='nsew')
+        panels.grid_columnconfigure(0, weight=1, uniform='hub')
+        panels.grid_columnconfigure(1, weight=1, uniform='hub')
+        panels.grid_rowconfigure(0, weight=1)
+        self.hub_results = ctk.CTkScrollableFrame(panels, fg_color=CARD, corner_radius=12)
+        self.hub_results.grid(row=0, column=0, padx=(0, 6), sticky='nsew')
+        self.hub_results.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(self.hub_results, text='01 / DESCOBRIR\n\nBusque modelos ou datasets.\nCampo vazio: destaques do Hub.',
+                     text_color=MUTED, justify='left', font=ctk.CTkFont(size=13)).grid(row=0, column=0, padx=16, pady=24, sticky='w')
+        inspector = self._card(panels)
+        inspector.grid(row=0, column=1, padx=(6, 0), sticky='nsew')
+        inspector.grid_columnconfigure(0, weight=1)
+        inspector.grid_rowconfigure(2, weight=1)
+        self.hub_detail_title = ctk.CTkLabel(inspector, text='02 / CONHECER', text_color=CYAN,
+                                             font=ctk.CTkFont(size=14, weight='bold'), anchor='w', justify='left')
+        self.hub_detail_title.grid(row=0, column=0, padx=16, pady=(14, 6), sticky='ew')
+        bind_container_wrap(inspector, (self.hub_detail_title,))
+        actions = ctk.CTkFrame(inspector, fg_color='transparent')
+        actions.grid(row=1, column=0, padx=12, pady=5, sticky='ew')
+        for col, (label, action) in enumerate((('README', self._hub_read_card), ('ABRIR HUB ↗', self._hub_open_url), ('GGUF ↓', self._hub_downloads))):
+            actions.grid_columnconfigure(col, weight=1)
+            ctk.CTkButton(actions, text=label, width=75, height=30, fg_color=CARD_ALT,
+                           command=action).grid(row=0, column=col, padx=3, sticky='ew')
+        self.hub_document = ctk.CTkTextbox(inspector, fg_color=BG, text_color=TEXT,
+                                           font=ctk.CTkFont(size=13), wrap='word', corner_radius=8)
+        self.hub_document.grid(row=2, column=0, padx=12, pady=8, sticky='nsew')
+        self._hub_show_text('Abra uma ficha para ler licença, metadados e documentação.\n\nDatasets: consulte configs/splits e visualize cinco linhas por vez. Os dados não são incorporados aos pesos do modelo.')
+        preview = ctk.CTkFrame(inspector, fg_color='transparent')
+        self.hub_preview_frame = preview
+        preview.grid(row=3, column=0, padx=12, pady=(0, 12), sticky='ew')
+        self.hub_config, self.hub_split = ctk.StringVar(value=''), ctk.StringVar(value='')
+        for col, (var, hint) in enumerate(((self.hub_config, 'Config do dataset'), (self.hub_split, 'Split do dataset'))):
+            preview.grid_columnconfigure(col, weight=1)
+            ctk.CTkLabel(preview, text=hint, text_color=MUTED,
+                         font=ctk.CTkFont(size=11), anchor='w').grid(row=0, column=col, padx=3, sticky='ew')
+            ctk.CTkEntry(preview, textvariable=var, placeholder_text=hint, width=100, fg_color=BG,
+                          border_color=BORDER).grid(row=1, column=col, padx=3, sticky='ew')
+        ctk.CTkButton(preview, text='VISUALIZAR 5 LINHAS', height=30, fg_color=GREEN_DARK,
+                       command=self._hub_preview).grid(row=2, column=0, columnspan=2, padx=3, pady=(8, 0), sticky='ew')
+        preview.grid_remove()
+        footer = self._card(page)
+        footer.grid(row=2, column=0, sticky='ew', pady=(8, 0))
+        footer.grid_columnconfigure(0, weight=1)
+        self.hub_enabled = ctk.StringVar(value=self.backend.hf_mcp_enabled)
+        ctk.CTkSwitch(footer, text='Hugging Face para os agentes', variable=self.hub_enabled, onvalue='y', offvalue='n',
+                       progress_color=GREEN_DARK, command=self._hub_save).grid(row=0, column=0, padx=16, pady=12, sticky='w')
+        self.hub_status = ctk.CTkLabel(footer, text='MCP oficial · consultas sob demanda · sem rede ao abrir',
+                                       text_color=MUTED, font=ctk.CTkFont(size=11), anchor='w', justify='left')
+        self.hub_status.grid(row=1, column=0, padx=16, pady=(0, 10), sticky='ew')
+        bind_container_wrap(footer, (self.hub_status,))
+        self._hub_tabs = page.master
+
+    def _hub_show_text(self, text):
+        self.hub_document.configure(state='normal')
+        self.hub_document.delete('1.0', 'end')
+        self.hub_document.insert('1.0', text)
+        self.hub_document.configure(state='disabled')
+
+    def _hub_request(self, action, **kwargs):
+        self._hub_request_id += 1
+        request = self._hub_request_id
+        self.hub_status.configure(text='Consultando o MCP oficial…', text_color=MUTED)
+        def fetch():
+            try:
+                return self.backend.hf_explore(action=action, **kwargs)
+            except Exception as exc:
+                return {'error': str(exc)}
+        def done(result):
+            if request != self._hub_request_id:
+                return
+            self.hub_status.configure(text=result.get('error') or result.get('message') or result.get('notice') or
+                                      f"{result.get('source', 'Hugging Face MCP')} · {result.get('checked_at', '')}" + (' · cache (3 min)' if result.get('cached') else ''),
+                                      text_color=RED if result.get('error') else MUTED)
+            if result.get('error'):
+                return
+            if 'items' in result:
+                self._hub_render_results(result)
+            elif result.get('id'):
+                self._hub_selected = (result['id'], result['resource'])
+                if result['resource'] == 'dataset':
+                    self.hub_preview_frame.grid()
+                else:
+                    self.hub_preview_frame.grid_remove()
+                self.hub_detail_title.configure(text=result['id'])
+                self._hub_show_text(result.get('text', ''))
+        self._run_task(fetch, done, 'Hugging Face: ' + action)
+
+    def _hub_search(self, active=False):
+        if active:
+            self._hub_request('active')
+            return
+        resource = {'Modelos': 'model', 'Datasets': 'dataset', 'Spaces': 'space'}[self.hub_kind.get()]
+        sort = {'Em alta': 'trendingScore', 'Lançamentos': 'createdAt', 'Atualizados': 'lastModified', 'Downloads': 'downloads', 'Curtidas': 'likes'}[self.hub_sort.get()]
+        self._hub_request('search', query=self.hub_query.get(), resource=resource, sort=sort)
+
+    def _hub_render_results(self, result):
+        for widget in self.hub_results.winfo_children():
+            widget.destroy()
+        for index, item in enumerate(result['items']):
+            card = self._card(self.hub_results)
+            card.grid(row=index, column=0, sticky='ew', padx=4, pady=5)
+            card.grid_columnconfigure(0, weight=1)
+            title = ctk.CTkLabel(card, text=item['id'], text_color=TEXT,
+                                 font=ctk.CTkFont(size=13, weight='bold'), anchor='w', justify='left')
+            title.grid(row=0, column=0, padx=12, pady=(12, 5), sticky='ew')
+            subtitle = ctk.CTkLabel(card, text=f"{item.get('task') or result['resource']}\n↓ {compact_int(item.get('downloads', 0))} downloads · ♡ {compact_int(item.get('likes', 0))}",
+                                    text_color=MUTED, font=ctk.CTkFont(size=11), anchor='w', justify='left')
+            subtitle.grid(row=1, column=0, padx=12, pady=3, sticky='ew')
+            bind_container_wrap(card, (title, subtitle))
+            ctk.CTkButton(card, text='ABRIR FICHA →', height=30, fg_color=GREEN_DARK,
+                           command=lambda rid=item['id'], typ=result['resource']: self._hub_request('details', identifier=rid, resource=typ)).grid(row=2, column=0, padx=12, pady=(6, 12), sticky='ew')
+        if not result['items']:
+            ctk.CTkLabel(self.hub_results, text='Nenhum resultado. Tente outro tema.', text_color=MUTED).grid(row=0, column=0, pady=20)
+
+    def _hub_read_card(self):
+        if self._hub_selected:
+            self._hub_request('card', identifier=self._hub_selected[0], resource=self._hub_selected[1])
+
+    def _hub_open_url(self):
+        if self._hub_selected:
+            from hf_hub_mcp import repo_url
+            webbrowser.open(repo_url(*self._hub_selected))
+
+    def _hub_downloads(self):
+        if self._hub_selected and self._hub_selected[1] == 'model':
+            self._hub_tabs.set('Lançamentos e GGUF')
+            self._open_radar_model(self._hub_selected[0])
+
+    def _hub_preview(self):
+        if self._hub_selected and self._hub_selected[1] == 'dataset':
+            self._hub_request('preview', identifier=self._hub_selected[0], config=self.hub_config.get(), split=self.hub_split.get())
+
+    def _hub_save(self):
+        enabled = self.hub_enabled.get()
+        self._run_task(lambda: self.backend.configure_hf_mcp(enabled),
+                       lambda text: self.hub_status.configure(text=text), 'Salvando integração HF…')
 
     def _refresh_radar(self) -> None:
         self._run_task(

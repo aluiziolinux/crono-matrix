@@ -343,6 +343,15 @@ input:hover, select:hover, textarea:hover { border-color: var(--phosphor-dim); }
 .parameter-grid fieldset { display: grid; grid-template-columns: repeat(2, 1fr); gap: .65rem; min-width: 0; margin: 0; padding: .75rem; border: 1px solid var(--line); }
 .parameter-grid legend { padding: 0 .4rem; color: var(--phosphor); font: 650 .62rem var(--mono); letter-spacing: .08em; }
 .parameter-grid label { display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
+.parameter-grid .mcp-loop-panel { grid-column: 1 / -1; align-self: start; align-content: start; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mcp-loop-panel .mcp-loop-note, .mcp-loop-actions, .mcp-loop-help, #mcp-loop-status { grid-column: 1 / -1; margin: 0; }
+.mcp-loop-panel input { width: 100%; min-width: 0; }
+.mcp-loop-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.mcp-loop-actions .secondary { flex: 0 1 auto; min-height: 2.15rem; padding: .5rem .8rem; }
+.mcp-loop-help { color: var(--muted); font: .65rem/1.5 var(--mono); overflow-wrap: anywhere; }
+.mcp-loop-help summary { cursor: pointer; }
+#mcp-loop-status { color: var(--phosphor); font: .65rem/1.5 var(--mono); overflow-wrap: anywhere; }
+#mcp-loop-status:empty { display: none; }
 .parameter-grid input, .parameter-grid select { min-height: 2.15rem; font-size: .7rem; }
 .parameter-grid .field-warning { grid-column: 1 / -1; margin: 0; padding: .55rem; border-left: 2px solid var(--warning); color: var(--muted); background: rgba(255, 196, 92, .06); font: .62rem/1.5 var(--mono); }
 .parameter-grid label.has-param-help { position: relative; padding-right: 1.35rem; }
@@ -527,6 +536,7 @@ meter::-webkit-meter-optimum-value, progress::-webkit-progress-value { backgroun
   .brand-block strong { font-size: .8rem; }
   .brand-block small { display: none; }
   .parameter-grid fieldset { grid-template-columns: 1fr; }
+  .parameter-grid .mcp-loop-panel { grid-template-columns: 1fr; }
   .model-title { flex-direction: column; }
   .launch-actions { flex-direction: column; }
   .launch-button, .secondary { width: 100%; }

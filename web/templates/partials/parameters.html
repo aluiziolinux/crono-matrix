@@ -211,6 +211,22 @@
     <label>MTMD batch max <input name="mtmd_batch_max" type="number" min="0" value="{{ v.mtmd_batch_max }}"></label>
   </fieldset>
 
+  <fieldset class="mcp-loop-panel">
+    <legend>MCP LOOP · OPCIONAL</legend>
+    <label>Ativar na próxima inicialização
+      <select name="mcp_loop_enabled"><option value="n" {{ 'selected' if v.mcp_loop_enabled != 'y' }}>Desativado</option><option value="y" {{ 'selected' if v.mcp_loop_enabled == 'y' }}>Ativado</option></select>
+    </label>
+    <label>Python do ambiente MCP Loop <input name="mcp_loop_python" value="{{ v.mcp_loop_python }}"></label>
+    <label>Pasta dos planos <input name="mcp_loop_workspace" value="{{ v.mcp_loop_workspace }}"></label>
+    <p class="field-hint mcp-loop-note">Planejamento e consulta de registros. Execução/retomada automáticas indisponíveis. Independente das ferramentas nativas. Alterações valem após reiniciar o llama-server. Com modo universal ativo, a conexão também é publicada para o OpenCode.</p>
+    <div class="mcp-loop-actions">
+      <button class="secondary" type="button" hx-post="/mcp-loop/configure" hx-vals='{"loop_action":"check"}' hx-include="closest form" hx-target="#mcp-loop-status" hx-disabled-elt="this">TESTAR CONEXÃO</button>
+      <button class="secondary" type="button" hx-post="/mcp-loop/configure" hx-vals='{"loop_action":"save"}' hx-include="closest form" hx-target="#mcp-loop-status" hx-disabled-elt="this">SALVAR MCP LOOP</button>
+    </div>
+    <details class="mcp-loop-help"><summary>Instalação opcional</summary><p class="field-hint">Na pasta do produto: <code>python scripts/setup_mcp_loop.py</code>. A instalação usa rede; depois o Loop funciona localmente.</p></details>
+    <p id="mcp-loop-status" role="status" aria-live="polite"></p>
+  </fieldset>
+
   <fieldset>
     <legend>REDE // SERVIDOR</legend>
     <label>Host <input name="host" value="{{ v.host }}"></label>

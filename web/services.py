@@ -44,6 +44,8 @@ from launch_model_core import (
     _is_secondary_shard,
 )
 from autotune_cache import RUNTIME_CONFIG_KEYS
+import mcp_loop
+import hf_hub_mcp
 
 
 INTEGER_FIELDS = {
@@ -245,6 +247,8 @@ class LauncherWebState:
             self._resolve_llama_cpp(configured_llama_dir, require=False)
         )
         self.gguf_py_dir = configure_gguf_py_dir(self.llama_cpp_dir)
+        self.mcp_loop_settings = mcp_loop.defaults(PROJECT_ROOT)
+        self.mcp_loop_settings.update({key: settings[key] for key in mcp_loop.KEYS if key in settings})
         self.mcp_native_default = str(settings.get("mcp_native", "y")).lower()
         if self.mcp_native_default not in {"y", "n"}:
             self.mcp_native_default = "y"
@@ -390,6 +394,8 @@ class LauncherWebState:
         self.logs = deque(maxlen=5000)
         self.log_seq = 0
         self.hf = HuggingFaceHub()
+        self.hf_explorer = hf_hub_mcp.Explorer()
+        self.hf_mcp_enabled = 'y' if settings.get('hf_mcp_enabled') == 'y' else 'n'
         self.hf_radar_lock = threading.RLock()
         self.hf_radar_watchlist = self._normalize_hf_watchlist(
             settings.get("hf_radar_watchlist", HF_RADAR_DEFAULT_WATCHLIST)
@@ -424,6 +430,8 @@ class LauncherWebState:
 
     def _save_settings(self) -> None:
         settings = self._load_settings()
+        settings.update(self.mcp_loop_settings)
+        settings['hf_mcp_enabled'] = self.hf_mcp_enabled
         settings.update({
             "llama_cpp_dir": self.llama_cpp_dir,
             "models_dir": self.models_dir,
@@ -1898,6 +1906,8 @@ class LauncherWebState:
             "spec_ngram_mod_n_max": opt.spec_ngram_mod_n_max,
             "spec_ngram_mod_n_match": opt.spec_ngram_mod_n_match,
             "spec_ngram_min_hits": opt.spec_ngram_min_hits,
+            **self.mcp_loop_settings,
+            'hf_mcp_enabled': self.hf_mcp_enabled,
             "mcp_config_file": opt.mcp_config_file,
             "mcp_config_json": opt.mcp_config_json,
             "mcp_native": self.mcp_native_default,
@@ -2216,6 +2226,76 @@ class LauncherWebState:
             },
         }
 
+    def configure_mcp_loop(self, raw: dict, check=False) -> str:
+        with self.lock:
+            values = dict(self.mcp_loop_settings)
+        values.update({key: raw[key] for key in mcp_loop.KEYS if key in raw})
+        values = mcp_loop.normalize(PROJECT_ROOT, values)
+        if check:
+            return mcp_loop.probe(PROJECT_ROOT, values)
+        if values["mcp_loop_enabled"] == "y":
+            mcp_loop.configuration(PROJECT_ROOT, values)
+        with self.lock:
+            self.mcp_loop_settings = values
+            if self.params:
+                self.params.update(values)
+            self._save_settings()
+        return "MCP Loop salvo. A alteração vale na próxima inicialização do llama-server."
+
+    def hf_active_context(self):
+        with self.lock:
+            ready = bool(self.runtime_effective.get('ready') and self.process_state == 'running')
+            model = self.agent_info.get('model') if ready else ''
+            path = self.model_path if ready else ''
+            origin = self._read_model_origin(path) if path else {}
+            return {'ready': ready, 'model': model or (Path(path).stem if path else ''),
+                    'repo_id': origin.get('repo_id', ''), 'context': self.runtime_effective.get('context_window', 0) if ready else 0,
+                    'modalities': list(self.agent_info.get('modalities', [])) if ready else [],
+                    'enabled': self.hf_mcp_enabled == 'y'}
+
+    def configure_hf_mcp(self, enabled):
+        if enabled not in {'y', 'n'}:
+            raise ValueError('Ativação HF deve ser y ou n.')
+        with self.lock:
+            self.hf_mcp_enabled = enabled
+            self.params['hf_mcp_enabled'] = enabled
+            self._save_settings()
+            ready = bool(self.runtime_effective.get('ready') and self.agent_info.get('enabled'))
+            final = dict(self.params)
+            context = self.runtime_effective.get('context_window', 0)
+        if ready:
+            upstream_port = int(final.get('port', 8080)) + (1 if final.get('mcp_native') == 'y' else 0)
+            self._write_agent_compatibility(final, upstream_port, context)
+            if self.agent_global_default == 'y':
+                self._activate_opencode_global()
+        return ('Preferência salva. Perfil universal atualizado.' if ready else 'Preferência salva para o próximo modelo.') + ' Reinicie o llama-server para aplicar às ferramentas nativas; reabra o harness para reler a configuração.'
+
+    def hf_explore(self, action='search', query='', resource='model', sort='trendingScore', identifier='', config='', split='', offset=0):
+        if action == 'search':
+            return self.hf_explorer.search(query, resource, sort)
+        if action == 'details':
+            return self.hf_explorer.details(identifier, resource)
+        if action == 'card':
+            return self.hf_explorer.read_card(identifier, resource)
+        if action == 'preview':
+            return self.hf_explorer.preview(identifier, config, split, offset)
+        if action == 'probe':
+            return self.hf_explorer.probe()
+        if action == 'active':
+            active = self.hf_active_context()
+            if not active['ready']:
+                raise ValueError('Nenhum modelo em execução confirmado neste launcher.')
+            if active['repo_id']:
+                result = self.hf_explorer.details(active['repo_id'])
+            else:
+                # A filename is a search hint, never proof of provenance.
+                query = re.sub(r'(?i)[._-](?:Q\d.*|IQ\d.*|NVFP4.*|BF16.*|F16.*)$', '', active['model'])
+                result = self.hf_explorer.search(query)
+                result['notice'] = 'Origem HF não registrada. Estes resultados são candidatos; confira a ficha.'
+            result['active'] = active
+            return result
+        raise ValueError('Ação Hugging Face inválida.')
+
     def _coerce_final(self, raw: dict):
         with self.lock:
             if not self.opt or not self.meta or not self.model_path:
@@ -2423,6 +2503,11 @@ class LauncherWebState:
             values["ngl"] = opt.ngl
             values["n_cpu_moe"] = opt.n_cpu_moe
         values["fit_ctx"] = min(values["fit_ctx"], values["ctx"])
+        mcp_loop.attach(PROJECT_ROOT, values)
+        values['hf_mcp_enabled'] = self.hf_mcp_enabled
+        hf_hub_mcp.attach(PROJECT_ROOT, values, self.settings_file)
+        if (values.get("mcp_loop_enabled") == "y" or values['hf_mcp_enabled'] == 'y') and not _server_supports_flag(self.llama_server, "--mcp-servers-json"):
+            raise ValueError("Este llama-server não suporta MCP stdio (--mcp-servers-json).")
         return values
 
     @staticmethod
@@ -2773,6 +2858,9 @@ class LauncherWebState:
         server_capabilities = dict(server_capabilities or {})
         native_tools = list(native_tools or [])
         props = dict(props or {})
+        loop_exports = dict(server_capabilities.get("hub_mcp_exports") or server_capabilities.get("mcp_loop") or {})
+        mcp_file = AGENT_METADATA_FILE.with_name("mcp-servers.json")
+        opencode_mcp_file = AGENT_METADATA_FILE.with_name("opencode-mcp.json")
         endpoints = {
             "health": endpoint.rstrip("/") + "/health",
             "props": endpoint.rstrip("/") + "/props",
@@ -2829,6 +2917,7 @@ class LauncherWebState:
             f"export CRONO_MODELS_URL={shlex.quote(endpoints['models'])}",
             f"export CRONO_PROPS_URL={shlex.quote(endpoints['props'])}",
             f"export CRONO_TOOLS_URL={shlex.quote(endpoints['tools'])}",
+            f"export CRONO_MCP_CONFIG={shlex.quote(str(mcp_file))}",
             f"export CRONO_CONTEXT_WINDOW={shlex.quote(str(context_window))}",
             f"export CRONO_NATIVE_CONTEXT_WINDOW={shlex.quote(str(self._agent_native_context()))}",
             f"export CRONO_MAX_OUTPUT_TOKENS={shlex.quote(str(context_window))}",
@@ -2841,6 +2930,9 @@ class LauncherWebState:
         ]
         metadata = {
             "schema": "crono-matrix.agent.v1",
+            "mcp_servers": loop_exports.get("mcp_servers", {}),
+            "mcp_config_file": str(mcp_file),
+            "opencode_mcp_config_file": str(opencode_mcp_file),
             "api": "openai-compatible",
             "base_url": api_root,
             "chat_completions_url": api_root + "/chat/completions",
@@ -2853,6 +2945,7 @@ class LauncherWebState:
             "model": model_id,
             "context_window": context_window,
             "max_context_window": context_window,
+            "hub_origin": self._read_model_origin(self.model_path) if self.model_path else {},
             "native_context_window": self._agent_native_context(),
             "max_output_tokens": context_window,
             "auto_compact_token_limit": compact_limit,
@@ -2897,6 +2990,8 @@ class LauncherWebState:
         self._write_atomic_text(
             AGENT_ENV_FILE, "\n".join(env_lines), mode=0o600,
         )
+        self._write_atomic_text(mcp_file, json.dumps({"mcpServers": loop_exports.get("mcp_servers", {})}, ensure_ascii=False, indent=2) + "\n", mode=0o600)
+        self._write_atomic_text(opencode_mcp_file, json.dumps({"mcp": loop_exports.get("opencode_mcp", {})}, ensure_ascii=False, indent=2) + "\n", mode=0o600)
         self._write_atomic_text(
             AGENT_METADATA_FILE,
             json.dumps(metadata, ensure_ascii=False, indent=2) + "\n",
@@ -3151,7 +3246,37 @@ class LauncherWebState:
         else:
             backup_text = current_text
 
+        if (previous_state.get("active") and not reconciled_legacy_provider
+                and self._sha256_text(current_text) != previous_state.get("active_sha256")):
+            # Re-activation must not turn unrelated external edits into owned
+            # content that would be lost by the exact-hash rollback later.
+            backup = self._parse_jsonc_object(backup_text)
+            rollback = json.loads(json.dumps(current))
+            rollback_providers = rollback.get("provider", {})
+            original_providers = backup.get("provider", {})
+            if isinstance(original_providers, dict) and OPENCODE_GLOBAL_PROVIDER in original_providers:
+                rollback_providers[OPENCODE_GLOBAL_PROVIDER] = original_providers[OPENCODE_GLOBAL_PROVIDER]
+            else:
+                rollback_providers.pop(OPENCODE_GLOBAL_PROVIDER, None)
+            if not rollback_providers and "provider" not in backup:
+                rollback.pop("provider", None)
+            if rollback.get("model") == previous_state.get("managed_model"):
+                if "model" in backup:
+                    rollback["model"] = backup["model"]
+                else:
+                    rollback.pop("model", None)
+            mcp_loop.sync_opencode_mcp(rollback, dict(previous_state.get("managed_mcp") or {}), {}, backup)
+            backup_text = json.dumps(rollback, ensure_ascii=False, indent=2) + "\n"
+            original_exists = original_exists or bool(rollback)
+
         managed_provider = self._opencode_managed_provider()
+        managed_mcp = dict(self.agent_info.get("opencode_mcp") or {})
+        mcp_loop.sync_opencode_mcp(
+            current,
+            dict(previous_state.get("managed_mcp") or {}) if previous_state.get("active") else {},
+            managed_mcp,
+            self._parse_jsonc_object(backup_text),
+        )
         managed_model = f"{OPENCODE_GLOBAL_PROVIDER}/{self.agent_info['model']}"
         providers[OPENCODE_GLOBAL_PROVIDER] = managed_provider
         current["model"] = managed_model
@@ -3164,6 +3289,7 @@ class LauncherWebState:
             "backup_content": backup_text,
             "active_sha256": self._sha256_text(rewritten),
             "managed_provider": managed_provider,
+            "managed_mcp": managed_mcp,
             "managed_model": managed_model,
             "reconciled_legacy_provider": reconciled_legacy_provider,
         }
@@ -3187,6 +3313,7 @@ class LauncherWebState:
         else:
             current = self._parse_jsonc_object(current_text)
             backup = self._parse_jsonc_object(str(state.get("backup_content", "{}\n")))
+            mcp_loop.sync_opencode_mcp(current, dict(state.get("managed_mcp") or {}), {}, backup)
             providers = current.get("provider")
             if not isinstance(providers, dict):
                 providers = {}
@@ -3434,6 +3561,15 @@ class LauncherWebState:
         )
         server_capabilities["native_tools"] = tools_probe
         server_capabilities["native_tool_count"] = len(native_tools)
+        loop_exports = mcp_loop.client_exports(PROJECT_ROOT, final)
+        server_capabilities["mcp_loop"] = loop_exports
+        hf_exports = hf_hub_mcp.client_exports(PROJECT_ROOT, final.get('hf_mcp_enabled', 'n'), self.settings_file)
+        server_capabilities['huggingface'] = hf_exports
+        loop_exports = {**loop_exports,
+                        'enabled': bool(loop_exports['enabled'] or hf_exports['enabled']),
+                        'mcp_servers': {**loop_exports['mcp_servers'], **hf_exports['mcp_servers']},
+                        'opencode_mcp': {**loop_exports['opencode_mcp'], **hf_exports['opencode_mcp']}}
+        server_capabilities['hub_mcp_exports'] = loop_exports
         catalog_path, modalities = self._write_agent_catalog(
             final, model_id, context_window, compact_limit,
             modalities=modalities,
@@ -3460,6 +3596,8 @@ class LauncherWebState:
         self.agent_info = {
             "enabled": True,
             "endpoint": agent_endpoint + "/v1",
+            "mcp_servers": loop_exports["mcp_servers"],
+            "opencode_mcp": loop_exports["opencode_mcp"],
             "model": model_id,
             "catalog": str(catalog_path),
             "context_window": context_window,
@@ -3832,6 +3970,7 @@ class LauncherWebState:
                     "global_error": "aguardando /health e /props",
                 })
         with self.lock:
+            self.mcp_loop_settings = {key: final[key] for key in mcp_loop.KEYS}
             self.mcp_native_default = final["mcp_native"]
             self.agent_compat_default = final["agent_compat"]
             self.agent_global_default = final["agent_global"]

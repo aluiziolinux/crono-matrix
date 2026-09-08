@@ -41,6 +41,11 @@ para confirmar o que realmente ficou ativo.
 - **Descubra, compare e teste.** Radar de lançamentos, downloads, verificação
   de atualizações e Alpha Eval ajudam a transformar curiosidade em
   experimentos reproduzíveis.
+- **O Hugging Face no fluxo do agente.** Explore modelos e datasets nas duas
+  interfaces, leia fichas e consulte amostras reais pelo MCP oficial.
+  A integração opcional publica ferramentas de pesquisa para o llama-server
+  e clientes MCP como OpenCode, sem alterar o planejamento de inferência.
+  [Como usar o explorador e as ferramentas](docs/HUGGING_FACE.md).
 
 ## O que já medimos
 
@@ -98,6 +103,12 @@ licença de cada modelo. Quer reutilizar um build existente ou compilar só
 para CPU? O [guia cobre os dois caminhos](docs/INSTALL.md).
 
 ## Escolha como trabalhar
+
+**MCP Loop opcional:** controles de ativação, pasta dos planos e teste de conexão
+no desktop e no painel web. Cria planos para seu harness executar e consulta
+registros; execução e retomada autônomas ainda não estão disponíveis.
+Instalação: `python scripts/setup_mcp_loop.py`.
+Veja [capacidades e limitações do MCP Loop](docs/MCP_LOOP.md).
 
 | Recurso | Para que serve |
 | --- | --- |

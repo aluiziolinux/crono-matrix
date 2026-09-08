@@ -17,12 +17,14 @@ from starlette.concurrency import run_in_threadpool
 
 from launch_model_core import _hf_format_bytes, _hf_format_params
 from web.services import LauncherWebState, EvalRunner
+from web.hub_render import document as hub_document
 
 
 ROOT = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(ROOT / "templates"))
 templates.env.filters["bytes"] = _hf_format_bytes
 templates.env.filters["params"] = _hf_format_params
+templates.env.filters['hub_document'] = hub_document
 
 state = LauncherWebState()
 eval_runner = EvalRunner()
@@ -238,6 +240,16 @@ async def preview(request: Request):
     )
 
 
+@app.post("/mcp-loop/configure", response_class=HTMLResponse)
+async def configure_mcp_loop(request: Request):
+    form = await form_values(request)
+    try:
+        message = await run_in_threadpool(state.configure_mcp_loop, form, form.get("loop_action") == "check")
+        return HTMLResponse(html.escape(message))
+    except (OSError, ValueError) as exc:
+        return HTMLResponse("MCP Loop: " + html.escape(str(exc)))
+
+
 @app.post("/server/start", response_class=HTMLResponse)
 async def start_server(request: Request):
     form = await form_values(request)
@@ -340,6 +352,35 @@ async def hf_search(request: Request, q: str = ""):
         request=request, name="partials/hf_results.html",
         context=context(request, results=results, error=error, query=q),
     )
+
+
+@app.get('/huggingface', response_class=HTMLResponse)
+async def hf_explorer_page(request: Request):
+    return templates.TemplateResponse(request=request, name='hf_explorer.html',
+        context=context(request, active=state.hf_active_context()))
+
+
+@app.get('/partials/hf-explore', response_class=HTMLResponse)
+async def hf_explorer_query(request: Request, action: str = 'search', query: str = '',
+                            resource: str = 'model', sort: str = 'trendingScore',
+                            identifier: str = '', config: str = '', split: str = '', offset: int = 0):
+    try:
+        result = await run_in_threadpool(state.hf_explore, action, query, resource, sort, identifier, config, split, offset)
+        error = ''
+    except Exception as exc:
+        result, error = {}, str(exc)
+    return templates.TemplateResponse(request=request, name='partials/hf_explore_results.html',
+        context=context(request, result=result, error=error))
+
+
+@app.post('/hf/mcp/configure', response_class=HTMLResponse)
+async def hf_mcp_configure(request: Request):
+    values = await form_values(request)
+    try:
+        message = await run_in_threadpool(state.configure_hf_mcp, values.get('enabled', 'n'))
+        return HTMLResponse('<p class="hub-feedback">' + html.escape(message) + '</p>')
+    except Exception as exc:
+        return HTMLResponse('<p class="inline-error">' + html.escape(str(exc)) + '</p>')
 
 
 @app.get("/partials/hf-radar", response_class=HTMLResponse)

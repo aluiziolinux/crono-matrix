@@ -1,0 +1,3 @@
+# External optional server; LOOPENGT is GPL-3.0-or-later.
+loopengt==0.1.0
+fastmcp==4.0.3

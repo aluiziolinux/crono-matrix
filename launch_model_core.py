@@ -3939,6 +3939,10 @@ class OptimalParams:
         mcp_native_json = final.get("mcp_native_json", "").strip()
         mcp_file = final.get("mcp_config_file", "").strip()
         mcp_json = final.get("mcp_config_json", "").strip()
+        if final.get("mcp_loop_json") or final.get('hf_mcp_json'):
+            from mcp_loop import inline_config
+            mcp_json = inline_config(final)
+            mcp_native_json = ""
         if mcp_native_json:
             cmd += ["--mcp-servers-json", mcp_native_json]
         if mcp_file:

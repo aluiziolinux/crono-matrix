@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Hugging Face · Crono Matrix{% endblock %}
+{% block body %}
+<main class="hub-page" id="workspace">
+  <nav class="hub-nav"><a href="/">C:// CRONO MATRIX</a><span>EXPLORADOR HUGGING FACE</span><a href="/">← Lançador</a></nav>
+  <header class="hub-hero">
+    <div><span class="eyebrow">RADAR + MCP OFICIAL</span><h1>Encontre o próximo passo<br>para o seu modelo.</h1>
+      <p>Explore modelos, consulte fichas e descubra dados reais para pesquisa e avaliação.</p></div>
+    <div class="hub-active"><span class="eyebrow">MODELO EM EXECUÇÃO</span>
+      <strong>{{ active.model if active.ready else 'Nenhum modelo confirmado' }}</strong>
+      {% if active.ready %}<small>{{ '{:,}'.format(active.context) }} tokens · {{ active.modalities|join(' / ') }}</small>{% endif %}
+      <button type="button" class="secondary" hx-get="/partials/hf-explore?action=active" hx-target="#hub-results" hx-indicator="#hub-loading" hx-disabled-elt="this">Consultar no Hub ↗</button>
+      <small>A origem registrada tem prioridade; sem ela, mostramos candidatos.</small>
+    </div>
+  </header>
+  <section class="hub-toolbar">
+    <form hx-get="/partials/hf-explore" hx-target="#hub-results" hx-indicator="#hub-loading" hx-disabled-elt="find button">
+      <label>Explorar<select name="resource"><option value="model">Modelos</option><option value="dataset">Datasets</option><option value="space">Spaces</option></select></label>
+      <label class="hub-query">Sua próxima descoberta<input name="query" type="search" placeholder="Qwen, código Python, áudio, português…" maxlength="200"></label>
+      <label>Ordenar<select name="sort"><option value="trendingScore">Em alta</option><option value="createdAt">Lançamentos</option><option value="lastModified">Atualizados</option><option value="downloads">Downloads</option><option value="likes">Curtidas</option></select></label>
+      <button type="submit">EXPLORAR →</button>
+    </form>
+    <span id="hub-loading" role="status" class="htmx-indicator">Consultando o MCP oficial…</span>
+  </section>
+  <div class="hub-columns">
+    <section id="hub-results" aria-live="polite"><div class="hub-empty"><span>01 / DESCOBRIR</span><h2>O Hub, no seu fluxo.</h2><p>Busque pelo tema ou deixe o campo vazio para explorar os destaques. Cada consulta traz a fonte e o horário.</p><p>O radar de lançamentos e os downloads GGUF continuam no <a href="/">lançador</a>.</p></div></section>
+    <aside id="hub-inspector" aria-live="polite"><div class="hub-empty"><span>02 / CONHECER</span><h2>Leia antes de escolher.</h2><p>Abra uma ficha para ver licença, metadados e documentação. Em datasets, consulte configs e splits e visualize cinco linhas por vez.</p><p>Dados consultados não são incorporados aos pesos do modelo.</p></div></aside>
+  </div>
+  <section class="hub-agent"><div><span class="eyebrow">DO RADAR AO AGENTE</span><h2>Pesquisa conectada ao modelo local</h2><p>Disponibiliza busca, fichas, leitura de README, amostras de datasets e identificação do modelo aos clientes MCP. Não inicia Jobs nem downloads de datasets.</p></div>
+    <form hx-post="/hf/mcp/configure" hx-target="#hub-save-status">
+      <label class="hub-switch"><input type="checkbox" name="enabled" value="y" {{ 'checked' if active.enabled else '' }}> Disponibilizar Hugging Face aos agentes</label>
+      <button type="submit">SALVAR INTEGRAÇÃO</button>
+      <button type="button" class="secondary" hx-get="/partials/hf-explore?action=probe" hx-target="#hub-save-status">TESTAR MCP</button>
+    </form><div id="hub-save-status" role="status"></div>
+  </section>
+  <footer class="hub-foot">REDE SOB DEMANDA · LEITURA DE DADOS PÚBLICOS · HF_TOKEN OPCIONAL NO AMBIENTE</footer>
+</main>
+{% endblock %}

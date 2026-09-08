@@ -784,7 +784,7 @@ class LauncherRuntimeTests(unittest.TestCase):
             root = Path(temporary) / ".crono-agent"
             env_file = root / "agent-local.env.sh"
             metadata_file = root / "agent-local.json"
-            state = LauncherWebState.__new__(LauncherWebState)
+            state = LauncherWebState(settings_file=Path(temporary) / "settings.json")
             state.meta = ModelMetadata()
             state.runtime_effective = {}
             final = {
@@ -804,7 +804,7 @@ class LauncherRuntimeTests(unittest.TestCase):
             self.assertEqual(metadata["api"], "openai-compatible")
             self.assertEqual(
                 sorted(path.name for path in root.iterdir()),
-                ["agent-local.env.sh", "agent-local.json", "model-catalog.json"],
+                ["agent-local.env.sh", "agent-local.json", "mcp-servers.json", "model-catalog.json", "opencode-mcp.json"],
             )
 
     def test_universal_profile_publishes_runtime_props_and_native_tools(self):
@@ -812,7 +812,7 @@ class LauncherRuntimeTests(unittest.TestCase):
             root = Path(temporary) / ".crono-agent"
             env_file = root / "agent-local.env.sh"
             metadata_file = root / "agent-local.json"
-            state = LauncherWebState.__new__(LauncherWebState)
+            state = LauncherWebState(settings_file=Path(temporary) / "settings.json")
             state.meta = ModelMetadata()
             state.meta.meta_ok = True
             state.meta.ctx_max = 262144
@@ -936,7 +936,7 @@ class LauncherRuntimeTests(unittest.TestCase):
     def test_universal_profile_detects_reasoning_when_runtime_format_is_none(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / ".crono-agent"
-            state = LauncherWebState.__new__(LauncherWebState)
+            state = LauncherWebState(settings_file=Path(temporary) / "settings.json")
             state.meta = ModelMetadata()
             state.runtime_effective = {"props": {
                 "model_alias": "plain-model",
@@ -978,7 +978,7 @@ class LauncherRuntimeTests(unittest.TestCase):
     def test_universal_profile_does_not_invent_reasoning_for_plain_template(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / ".crono-agent"
-            state = LauncherWebState.__new__(LauncherWebState)
+            state = LauncherWebState(settings_file=Path(temporary) / "settings.json")
             state.meta = ModelMetadata()
             state.runtime_effective = {"props": {
                 "model_alias": "plain-model",

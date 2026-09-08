@@ -30,6 +30,10 @@ accelerator and operating system has been tested.
   runtime confirmation. Keep MMProj on CPU when preserving VRAM is useful.
 - **Agent integration:** publish the loaded model's effective context,
   modalities and reasoning information; an OpenCode adapter is included.
+- **Hugging Face MCP explorer:** browse models, datasets and Spaces in both
+  interfaces; read repo cards and five-row dataset previews. Optionally expose
+  read-only research tools to llama-server and external MCP clients without
+  changing inference settings. [Usage and limits (Portuguese)](docs/HUGGING_FACE.md).
 - **Discovery and evaluation:** Hugging Face radar/downloads and a 23-axis
   Alpha Eval suite with configurable sampling and reasoning controls.
 
