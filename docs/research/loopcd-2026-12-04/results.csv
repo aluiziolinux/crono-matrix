@@ -1,0 +1,16 @@
+campaign,configuration,scenario_count,semantic_correct,semantic_total,operational_correct,operational_total,causal_coverage_correct,causal_coverage_total,reasoning_tokens,time_per_operational_success_s,total_inference_s,prefill_tok_s,decode_tok_s,peak_pid_vram_mib
+pilot,T1,24,42,48,36,48,8,12,156898,116.3,,405.1,42.7,7540
+pilot,T2_omega_0.10,24,36,48,28,48,12,12,130410,180.1,,325.8,30.3,8858
+regression6,T1,6,6,6,5,6,1,2,25402,131.5,,431.4,43.0,7526
+regression6,T3_omega_0.10_old_epsilon,6,5,6,4,6,2,2,18518,216.7,,274.4,24.7,9214
+regression6,T3_omega_0.10_corrected_epsilon,6,6,6,4,6,2,2,21461,249.4,,269.0,24.2,9214
+regression6,T2_omega_0.25_corrected_epsilon_no_guard,6,5,6,4,6,2,2,13220,131.6,,377.2,31.1,8858
+regression6,T2_omega_0.25_corrected_epsilon_guard,6,4,6,3,6,2,2,51352,669.3,,346.1,27.2,8862
+regression6,T3_omega_0.15_corrected_epsilon_guard,6,4,6,3,6,2,2,19977,317.3,,317.4,24.4,9212
+composition4,T1,4,4,4,3,4,1,2,15899,141.6,,429.6,43.3,7526
+composition4,A_epsilon_guard_F32,4,4,4,3,4,2,2,14420,232.0,,279.32,24.43,9212
+composition4,B_epsilon_mask,4,4,4,2,4,2,2,12518,307.3,,275.0,24.5,9214
+composition4,C_epsilon_guard_mask,4,4,4,2,4,1,2,13949,333.3,,277.2,24.5,9212
+composition4,A_epsilon_guard_F16_F32,4,4,4,3,4,2,2,16547,264.1,,279.54,24.21,9102
+hard18_subset,T1,6,,,2,6,,,17559,216.8,433.5,,,7526
+hard18_subset,T2_omega_0.25_no_guard,6,,,2,6,,,19480,337.1,674.3,,,8670
